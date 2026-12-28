@@ -1,5 +1,6 @@
 import type { ParsedRecipe } from "./types";
 import { ingredientFromText } from "./jsonld";
+import { decodeEntities } from "./ingredients";
 
 // LLM fallback extraction via any OpenAI-compatible chat-completions API
 // (OpenRouter by default — set AI_API_KEY and optionally AI_BASE_URL/AI_MODEL).
@@ -62,10 +63,10 @@ export async function extractRecipeWithLlm(html: string): Promise<ParsedRecipe> 
   if (parsed.error) throw new Error("No recipe found on this page");
 
   return {
-    title: parsed.title ?? "Untitled recipe",
+    title: decodeEntities(parsed.title ?? "Untitled recipe"),
     image: parsed.image ?? null,
-    servings: parsed.servings ?? null,
+    servings: parsed.servings ? decodeEntities(parsed.servings) : null,
     ingredients: (parsed.ingredients ?? []).map((t: string) => ingredientFromText(t)),
-    steps: (parsed.steps ?? []).map((text: string) => ({ text })),
+    steps: (parsed.steps ?? []).map((text: string) => ({ text: decodeEntities(text) })),
   };
 }

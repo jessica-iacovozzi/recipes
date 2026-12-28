@@ -1,13 +1,15 @@
 import type { Ingredient, ParsedRecipe, Step } from "./types";
-import { normalizeIngredient } from "./ingredients";
+import { decodeEntities, normalizeIngredient } from "./ingredients";
 
 // Parses Schema.org Recipe JSON-LD embedded in recipe pages.
 
 function parseQuantityUnit(text: string): { quantity: number | null; unit: string | null; name: string } {
-  const m = text.match(
-    /^([\d\s/.,½¼¾⅓⅔⅛⅜⅝⅞]+)?\s*([a-zA-Z]+\.?)?\s+(.*)$/
+  // Normalize ranges/dashes: "1 – 2" -> "1-2" so the quantity regex can see it
+  const cleaned = text.replace(/[–—]/g, "-").replace(/(\d)\s*-\s*(\d)/g, "$1-$2");
+  const m = cleaned.match(
+    /^([\d\s/.,½¼¾⅓⅔⅛⅜⅝⅞-]+)?\s*([a-zA-Z]+\.?)?\s+(.*)$/
   );
-  if (!m) return { quantity: null, unit: null, name: text };
+  if (!m) return { quantity: null, unit: null, name: cleaned };
 
   const qtyStr = (m[1] ?? "").trim();
   let quantity: number | null = null;
@@ -18,7 +20,9 @@ function parseQuantityUnit(text: string): { quantity: number | null; unit: strin
     };
     let total = 0;
     for (const token of qtyStr.split(/\s+/)) {
-      if (unicodeFracs[token] != null) total += unicodeFracs[token];
+      const range = token.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+      if (range) total += (parseFloat(range[1]) + parseFloat(range[2])) / 2;
+      else if (unicodeFracs[token] != null) total += unicodeFracs[token];
       else if (token.includes("/")) {
         const [n, d] = token.split("/").map(Number);
         if (d) total += n / d;
@@ -36,7 +40,7 @@ function parseQuantityUnit(text: string): { quantity: number | null; unit: strin
 }
 
 export function ingredientFromText(text: string): Ingredient {
-  const { quantity, unit, name } = parseQuantityUnit(text.trim());
+  const { quantity, unit, name } = parseQuantityUnit(decodeEntities(text.trim()));
   return {
     name: normalizeIngredient(name),
     quantity,
@@ -58,19 +62,19 @@ interface JsonLdRecipe {
 
 function extractSteps(instructions: JsonLdRecipe["recipeInstructions"]): Step[] {
   if (!instructions) return [];
-  if (typeof instructions === "string") return [{ text: instructions }];
+  if (typeof instructions === "string") return [{ text: decodeEntities(instructions) }];
   const steps: Step[] = [];
   for (const item of instructions) {
     if (typeof item === "string") {
-      steps.push({ text: item });
+      steps.push({ text: decodeEntities(item) });
     } else if (item.text) {
-      steps.push({ text: item.text });
+      steps.push({ text: decodeEntities(item.text) });
     } else if (item.itemListElement) {
       for (const sub of item.itemListElement) {
-        if (sub.text) steps.push({ text: sub.text });
+        if (sub.text) steps.push({ text: decodeEntities(sub.text) });
       }
     } else if (item.name) {
-      steps.push({ text: item.name });
+      steps.push({ text: decodeEntities(item.name) });
     }
   }
   return steps;
@@ -116,12 +120,14 @@ export function parseRecipeJsonLd(html: string): ParsedRecipe | null {
       if (!steps.length) continue;
 
       return {
-        title: recipe.name ?? "Untitled recipe",
+        title: decodeEntities(recipe.name ?? "Untitled recipe"),
         image: imageUrl,
         servings: recipe.recipeYield
-          ? Array.isArray(recipe.recipeYield)
-            ? String(recipe.recipeYield[0])
-            : String(recipe.recipeYield)
+          ? decodeEntities(
+              Array.isArray(recipe.recipeYield)
+                ? String(recipe.recipeYield[0])
+                : String(recipe.recipeYield)
+            )
           : null,
         ingredients: recipe.recipeIngredient.map(ingredientFromText),
         steps,
